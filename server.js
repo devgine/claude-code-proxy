@@ -9,10 +9,10 @@ const HOST = process.env.HOST || '127.0.0.1';
 const API_KEY = process.env.API_KEY || ''; // vide = pas d'auth
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 const CWD = process.env.CLAUDE_CWD || process.cwd();
-const DEFAULT_MODEL = process.env.DEFAULT_MODEL || 'sonnet';
+// Modèle unique : toute requête est servie par ce modèle, quel que soit le champ "model" envoyé.
+const MODEL = process.env.MODEL || 'sonnet';
 // Outils de Claude Code : "" = aucun (chat pur). Ex: "Read,Edit,Bash" ou "default" pour tous.
 const TOOLS = process.env.CLAUDE_TOOLS ?? '';
-const MODELS = (process.env.MODELS || 'opus,sonnet,haiku').split(',');
 
 const send = (res, code, obj) => {
   res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -34,7 +34,7 @@ function buildPrompt(messages) {
 
 function runClaude(body, { stream }) {
   const { system, prompt } = buildPrompt(body.messages);
-  const args = ['-p', '--output-format', stream ? 'stream-json' : 'json', '--model', body.model || DEFAULT_MODEL, '--no-session-persistence'];
+  const args = ['-p', '--output-format', stream ? 'stream-json' : 'json', '--model', MODEL, '--no-session-persistence'];
   if (stream) args.push('--verbose', '--include-partial-messages');
   if (TOOLS !== 'default') args.push('--tools', TOOLS);
   if (system) args.push('--append-system-prompt', system);
@@ -47,7 +47,7 @@ async function chat(req, res, body) {
   if (!Array.isArray(body.messages) || !body.messages.length) return err(res, 400, 'messages requis');
   const id = 'chatcmpl-' + crypto.randomUUID();
   const created = Math.floor(Date.now() / 1000);
-  const model = body.model || DEFAULT_MODEL;
+  const model = MODEL;
   const child = runClaude(body, { stream: !!body.stream });
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
@@ -103,7 +103,7 @@ http.createServer((req, res) => {
   if (API_KEY && req.headers.authorization !== `Bearer ${API_KEY}`) return err(res, 401, 'clé API invalide');
   const path = req.url.split('?')[0].replace(/\/+$/, '');
   if (req.method === 'GET' && path === '/v1/models')
-    return send(res, 200, { object: 'list', data: MODELS.map((id) => ({ id, object: 'model', created: 0, owned_by: 'anthropic' })) });
+    return send(res, 200, { object: 'list', data: [MODEL].map((id) => ({ id, object: 'model', created: 0, owned_by: 'anthropic' })) });
   if (req.method === 'GET' && (path === '' || path === '/health')) return send(res, 200, { status: 'ok' });
   if (req.method === 'POST' && path === '/v1/chat/completions') {
     let raw = '';

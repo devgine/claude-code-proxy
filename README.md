@@ -10,7 +10,7 @@ touch ~/.claude.json      # si le fichier n'existe pas encore
 docker compose up -d --build
 docker compose logs -f
 ```
-Le serveur écoute sur `127.0.0.1:8082` (WSL2 → joignable depuis Windows via `localhost`). Variables `.env` : `API_KEY`, `PORT`, `CLAUDE_TOOLS`, `DEFAULT_MODEL`, `WORKSPACE` (dossier monté sur `/workspace`), `ANTHROPIC_API_KEY` (alternative à la session `~/.claude`).
+Le serveur écoute sur `127.0.0.1:8082` (WSL2 → joignable depuis Windows via `localhost`). Variables `.env` : `API_KEY`, `PORT`, `CLAUDE_TOOLS`, `MODEL`, `WORKSPACE` (dossier monté sur `/workspace`), `ANTHROPIC_API_KEY` (alternative à la session `~/.claude`).
 Les identifiants `~/.claude` sont montés en lecture/écriture pour que le token se rafraîchisse. Arrêt : `docker compose down`.
 
 ## Lancer sans Docker
@@ -22,13 +22,13 @@ API_KEY=mon-secret node server.js
 ```
 
 Variables : `PORT` (8082), `HOST` (127.0.0.1), `API_KEY` (auth Bearer, vide = aucune), `CLAUDE_CWD` (dossier de travail),
-`CLAUDE_TOOLS` (vide = chat sans outils ; `Read,Edit,Bash` ; `default` = tous les outils), `DEFAULT_MODEL`, `MODELS`.
+`CLAUDE_TOOLS` (vide = chat sans outils ; `Read,Edit,Bash` ; `default` = tous les outils), `MODEL` (défaut `sonnet`).
 
 ## Côté Windows
 WSL2 redirige `localhost` vers Windows par défaut. L'agent se configure avec :
 - Base URL : `http://localhost:8082/v1`
 - API key : la valeur de `API_KEY` (ou n'importe quoi si non définie)
-- Modèle : `sonnet`, `opus` ou `haiku`
+- Modèle : `sonnet` (seul modèle exposé ; le champ `model` envoyé est ignoré et tout est servi par Sonnet)
 
 Test (PowerShell) :
 ```powershell
