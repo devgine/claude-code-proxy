@@ -47,5 +47,8 @@ curl http://localhost:8082/v1/chat/completions -H "Content-Type: application/jso
 Si `localhost` ne passe pas : lancer avec `HOST=0.0.0.0`, récupérer l'IP WSL (`hostname -I`) et utiliser `http://<ip>:8082/v1`
 (ou `networkingMode=mirrored` dans `%UserProfile%\.wslconfig`). Ne jamais exposer sans `API_KEY` hors de la machine.
 
+## Tool-calling (agents)
+Le champ OpenAI `tools` est supporté : les outils fournis par le client (ex. un agent Nod/n8n) sont décrits à Claude, qui répond par des `tool_calls` standard ; les messages `tool` renvoyés ensuite sont réinjectés dans la conversation. Ce sont les outils **du client** qui s'exécutent, pas ceux de Claude Code. Avec des outils, la réponse est renvoyée en un seul bloc (pas de streaming token par token).
+
 ## Limites
-Texte uniquement (pas de tool-calling OpenAI ni d'images). Chaque requête lance un process `claude -p` sans état ; l'historique est renvoyé dans le prompt.
+Pas d'images. Chaque requête lance un process `claude -p` sans état ; l'historique est renvoyé dans le prompt. Les logs (`docker compose logs -f`) affichent chaque requête et son résultat.

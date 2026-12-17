@@ -23,17 +23,49 @@ const err = (res, code, msg) => send(res, code, { error: { message: msg, type: '
 const textOf = (c) =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text || '').join('') : '';
 
-function buildPrompt(messages) {
-  const system = messages.filter((m) => m.role === 'system' || m.role === 'developer').map((m) => textOf(m.content)).join('\n\n');
+const toolsOf = (body) => (Array.isArray(body.tools) ? body.tools.map((t) => t.function || t).filter((f) => f && f.name) : []);
+
+function toolInstructions(tools) {
+  const list = tools.map((f) => `- ${f.name}: ${f.description || ''}\n  parameters: ${JSON.stringify(f.parameters || {})}`).join('\n');
+  return `\n\nYou can call tools. Available tools:\n${list}\n\n` +
+    'To call one or more tools, reply with ONLY a JSON object, no prose and no code fence, exactly in this shape: ' +
+    '{"tool_calls":[{"name":"<tool name>","arguments":{...}}]}\n' +
+    'If no tool is needed, or once you have the tool results you need, reply with the final answer as plain text. Never invent tool results.';
+}
+
+function buildPrompt(messages, tools) {
+  let system = messages.filter((m) => m.role === 'system' || m.role === 'developer').map((m) => textOf(m.content)).join('\n\n');
+  if (tools.length) system += toolInstructions(tools);
   const convo = messages.filter((m) => m.role !== 'system' && m.role !== 'developer');
+  const names = {};
+  for (const m of convo) for (const c of m.tool_calls || []) names[c.id] = c.function?.name;
+  const line = (m) => {
+    if (m.role === 'tool') return `Tool result (${names[m.tool_call_id] || m.name || 'tool'}): ${textOf(m.content)}`;
+    if (m.role === 'assistant') {
+      const calls = (m.tool_calls || []).map((c) => `[called tool ${c.function?.name} with arguments ${c.function?.arguments}]`).join('\n');
+      return `Assistant: ${[textOf(m.content), calls].filter(Boolean).join('\n')}`;
+    }
+    return `User: ${textOf(m.content)}`;
+  };
   const prompt = convo.length === 1 && convo[0].role === 'user'
     ? textOf(convo[0].content)
-    : convo.map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${textOf(m.content)}`).join('\n\n') + '\n\nAssistant:';
+    : convo.map(line).join('\n\n') + '\n\nAssistant:';
   return { system, prompt };
 }
 
+// Extrait des tool_calls OpenAI d'une réponse texte de Claude (ou null si c'est une réponse normale).
+function parseToolCalls(text, tools) {
+  let t = String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  if (!t.startsWith('{')) return null;
+  let j; try { j = JSON.parse(t); } catch { return null; }
+  const calls = (j.tool_calls || []).filter((c) => tools.some((f) => f.name === c.name));
+  if (!calls.length) return null;
+  return calls.map((c, index) => ({ index, id: 'call_' + crypto.randomBytes(8).toString('hex'), type: 'function',
+    function: { name: c.name, arguments: JSON.stringify(c.arguments || {}) } }));
+}
+
 function runClaude(body, { stream }) {
-  const { system, prompt } = buildPrompt(body.messages);
+  const { system, prompt } = buildPrompt(body.messages, toolsOf(body));
   const args = ['-p', '--output-format', stream ? 'stream-json' : 'json', '--model', MODEL, '--no-session-persistence'];
   if (stream) args.push('--verbose', '--include-partial-messages');
   if (TOOLS !== 'default') args.push('--tools', TOOLS);
@@ -56,14 +88,16 @@ async function chat(req, res, body) {
   const created = Math.floor(Date.now() / 1000);
   const model = MODEL;
   console.log(`[${id}] stream=${!!body.stream} messages=${body.messages.length} keys=${Object.keys(body).join(',')}`);
-  const child = runClaude(body, { stream: !!body.stream });
+  const tools = toolsOf(body);
+  const stream = !!body.stream, buffered = tools.length > 0; // avec des outils, on doit lire toute la réponse avant d'émettre
+  const child = runClaude(body, { stream: stream && !buffered });
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
   child.on('error', (e) => console.error(`[${id}] spawn error:`, e.message));
   child.on('close', (code) => console.log(`[${id}] claude exit=${code}${stderr ? ' stderr=' + stderr.trim().slice(0, 500) : ''}`));
   res.on('close', () => child.exitCode === null && child.kill());
 
-  if (!body.stream) {
+  if (!stream || buffered) {
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.on('close', (code) => {
@@ -72,11 +106,20 @@ async function chat(req, res, body) {
       if (j.is_error) return send(res, 500, { error: { message: String(j.result) } });
       const u = j.usage || {};
       const pt = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-      send(res, 200, {
-        id, object: 'chat.completion', created, model,
-        choices: [{ index: 0, message: { role: 'assistant', content: j.result }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: pt, completion_tokens: u.output_tokens || 0, total_tokens: pt + (u.output_tokens || 0) },
-      });
+      const usage = { prompt_tokens: pt, completion_tokens: u.output_tokens || 0, total_tokens: pt + (u.output_tokens || 0) };
+      const toolCalls = tools.length ? parseToolCalls(j.result, tools) : null;
+      console.log(`[${id}] reply: ${toolCalls ? 'tool_calls=' + toolCalls.map((c) => c.function.name) : 'text ' + String(j.result).length + ' chars'}`);
+      if (!stream) {
+        const message = toolCalls ? { role: 'assistant', content: null, tool_calls: toolCalls.map(({ index, ...c }) => c) } : { role: 'assistant', content: j.result };
+        return send(res, 200, { id, object: 'chat.completion', created, model, choices: [{ index: 0, message, finish_reason: toolCalls ? 'tool_calls' : 'stop' }], usage });
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      const ck = (delta, finish = null, extra = {}) =>
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
+      ck(toolCalls ? { role: 'assistant', content: null, tool_calls: toolCalls } : { role: 'assistant', content: j.result });
+      ck({}, toolCalls ? 'tool_calls' : 'stop');
+      if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [], usage })}\n\n`);
+      res.end('data: [DONE]\n\n');
     });
     return;
   }
