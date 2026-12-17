@@ -8,6 +8,7 @@ services:
       API_KEY: ${API_KEY:-}
       CLAUDE_TOOLS: ${CLAUDE_TOOLS:-}
       MODEL: ${MODEL:-sonnet}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}   # recommandé : généré par `claude setup-token`
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optionnel si déjà connecté via ~/.claude
     volumes:
       - ${HOME}/.claude:/home/node/.claude        # session Claude Code de WSL2

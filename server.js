@@ -86,7 +86,7 @@ async function chat(req, res, body) {
       const e = ev.event;
       if (ev.type === 'stream_event' && e?.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
         sawDelta = true; chunk({ content: e.delta.text });
-      } else if (ev.type === 'result' && !sawDelta && ev.result) chunk({ content: ev.result });
+      } else if (ev.type === 'result' && !sawDelta && ev.result) { sawDelta = true; chunk({ content: ev.is_error ? `[erreur claude: ${ev.result}]` : ev.result }); }
     }
   });
   child.on('close', (code) => {

@@ -11,6 +11,15 @@ docker compose up -d --build
 docker compose logs -f
 ```
 Le serveur écoute sur `127.0.0.1:8082` (WSL2 → joignable depuis Windows via `localhost`). Variables `.env` : `API_KEY`, `PORT`, `CLAUDE_TOOLS`, `MODEL`, `WORKSPACE` (dossier monté sur `/workspace`), `ANTHROPIC_API_KEY` (alternative à la session `~/.claude`).
+### Erreur « Not logged in · Please run /login »
+La CLI dans le conteneur n'est pas authentifiée. Solution la plus fiable :
+```bash
+claude setup-token        # dans WSL2, génère un token longue durée
+# coller le token dans .env : CLAUDE_CODE_OAUTH_TOKEN=...
+docker compose up -d
+```
+(ou `ANTHROPIC_API_KEY` avec une clé API). Sinon, vérifier que `ls ~/.claude/.credentials.json` existe dans WSL2 et que `docker compose exec claude-proxy claude -p "salut"` répond.
+
 Les identifiants `~/.claude` sont montés en lecture/écriture pour que le token se rafraîchisse. Arrêt : `docker compose down`.
 
 ## Lancer sans Docker
