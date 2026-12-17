@@ -37,8 +37,15 @@ function runClaude(body, { stream }) {
   const args = ['-p', '--output-format', stream ? 'stream-json' : 'json', '--model', MODEL, '--no-session-persistence'];
   if (stream) args.push('--verbose', '--include-partial-messages');
   if (TOOLS !== 'default') args.push('--tools', TOOLS);
-  if (system) args.push('--append-system-prompt', system);
-  const child = spawn(CLAUDE_BIN, args, { cwd: CWD, stdio: ['pipe', 'pipe', 'pipe'] });
+  if (TOOLS === 'default') {
+    if (system) args.push('--append-system-prompt', system);
+  } else {
+    // Chat pur : on remplace le prompt "agent de code" par celui du client.
+    args.push('--system-prompt', system || 'You are a helpful assistant. Answer directly and concisely in the language of the user.',
+      '--setting-sources', '', '--disable-slash-commands', '--strict-mcp-config');
+  }
+  const child = spawn(CLAUDE_BIN, args, { cwd: CWD, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' } });
   child.stdin.end(prompt);
   return child;
 }
