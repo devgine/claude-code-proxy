@@ -55,9 +55,12 @@ async function chat(req, res, body) {
   const id = 'chatcmpl-' + crypto.randomUUID();
   const created = Math.floor(Date.now() / 1000);
   const model = MODEL;
+  console.log(`[${id}] stream=${!!body.stream} messages=${body.messages.length} keys=${Object.keys(body).join(',')}`);
   const child = runClaude(body, { stream: !!body.stream });
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
+  child.on('error', (e) => console.error(`[${id}] spawn error:`, e.message));
+  child.on('close', (code) => console.log(`[${id}] claude exit=${code}${stderr ? ' stderr=' + stderr.trim().slice(0, 500) : ''}`));
   res.on('close', () => child.exitCode === null && child.kill());
 
   if (!body.stream) {
