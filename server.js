@@ -97,26 +97,37 @@ async function chat(req, res, body) {
   child.on('close', (code) => console.log(`[${id}] claude exit=${code}${stderr ? ' stderr=' + stderr.trim().slice(0, 500) : ''}`));
   res.on('close', () => child.exitCode === null && child.kill());
 
+  let ping;
+  if (stream && buffered) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] })}\n\n`);
+    ping = setInterval(() => res.write(': keep-alive\n\n'), 5000);
+    res.on('close', () => clearInterval(ping));
+  }
   if (!stream || buffered) {
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.on('close', (code) => {
+      clearInterval(ping);
+      const ck = (delta, finish = null, extra = {}) =>
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
+      const fail = (m) => {
+        if (!stream) return send(res, 500, { error: { message: m } });
+        ck({ content: `[erreur claude: ${m}]` }); ck({}, 'stop'); res.end('data: [DONE]\n\n');
+      };
       let j;
-      try { j = JSON.parse(out); } catch { return send(res, 500, { error: { message: `claude a échoué (code ${code}): ${stderr || out}` } }); }
-      if (j.is_error) return send(res, 500, { error: { message: String(j.result) } });
+      try { j = JSON.parse(out); } catch { return fail(`code ${code}: ${stderr || out}`); }
+      if (j.is_error) return fail(String(j.result));
       const u = j.usage || {};
       const pt = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
       const usage = { prompt_tokens: pt, completion_tokens: u.output_tokens || 0, total_tokens: pt + (u.output_tokens || 0) };
       const toolCalls = tools.length ? parseToolCalls(j.result, tools) : null;
-      console.log(`[${id}] reply: ${toolCalls ? 'tool_calls=' + toolCalls.map((c) => c.function.name) : 'text ' + String(j.result).length + ' chars'}`);
+      console.log(`[${id}] reply: ${toolCalls ? 'tool_calls=' + toolCalls.map((c) => c.function.name) : 'text ' + String(j.result).length + ' chars: ' + JSON.stringify(String(j.result).slice(0, 300))}`);
       if (!stream) {
         const message = toolCalls ? { role: 'assistant', content: null, tool_calls: toolCalls.map(({ index, ...c }) => c) } : { role: 'assistant', content: j.result };
         return send(res, 200, { id, object: 'chat.completion', created, model, choices: [{ index: 0, message, finish_reason: toolCalls ? 'tool_calls' : 'stop' }], usage });
       }
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-      const ck = (delta, finish = null, extra = {}) =>
-        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
-      ck(toolCalls ? { role: 'assistant', content: null, tool_calls: toolCalls } : { role: 'assistant', content: j.result });
+      ck(toolCalls ? { tool_calls: toolCalls } : { content: j.result });
       ck({}, toolCalls ? 'tool_calls' : 'stop');
       if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [], usage })}\n\n`);
       res.end('data: [DONE]\n\n');
