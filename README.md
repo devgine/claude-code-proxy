@@ -2,10 +2,21 @@
 
 API locale compatible OpenAI qui expose Claude Code (installé dans WSL2) à un agent IA tournant sous Windows.
 
-## Prérequis (dans WSL2)
+## Lancer avec Docker Compose (recommandé)
+Prérequis dans WSL2 : Docker + Claude Code déjà connecté sur l'hôte WSL (`claude` → `/login`, crée `~/.claude` et `~/.claude.json`).
+```bash
+cp .env.example .env      # puis éditer API_KEY
+touch ~/.claude.json      # si le fichier n'existe pas encore
+docker compose up -d --build
+docker compose logs -f
+```
+Le serveur écoute sur `127.0.0.1:8082` (WSL2 → joignable depuis Windows via `localhost`). Variables `.env` : `API_KEY`, `PORT`, `CLAUDE_TOOLS`, `DEFAULT_MODEL`, `WORKSPACE` (dossier monté sur `/workspace`), `ANTHROPIC_API_KEY` (alternative à la session `~/.claude`).
+Les identifiants `~/.claude` sont montés en lecture/écriture pour que le token se rafraîchisse. Arrêt : `docker compose down`.
+
+## Lancer sans Docker
+### Prérequis (dans WSL2)
 - Node 18+ et Claude Code installé et connecté (`claude` fonctionne, `claude -p "salut"` répond).
 
-## Lancer
 ```bash
 API_KEY=mon-secret node server.js
 ```

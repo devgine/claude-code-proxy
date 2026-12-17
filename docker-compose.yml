@@ -1,0 +1,15 @@
+services:
+  claude-proxy:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8082}:8082"   # accessible depuis Windows via localhost
+    environment:
+      API_KEY: ${API_KEY:-}
+      CLAUDE_TOOLS: ${CLAUDE_TOOLS:-}
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-sonnet}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optionnel si déjà connecté via ~/.claude
+    volumes:
+      - ${HOME}/.claude:/home/node/.claude        # session Claude Code de WSL2
+      - ${HOME}/.claude.json:/home/node/.claude.json
+      - ${WORKSPACE:-./workspace}:/workspace      # dossier visible par Claude si outils activés
